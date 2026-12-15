@@ -99,9 +99,11 @@ interface Student {
 
 interface UpdateRequest {
     _id: string;
-    studentId: string;
+    studentId: { _id: string; fullName: string; studentId: string; email: string } | string;
     studentName: string;
     fields: string[];
+    data: Record<string, string>;
+    notes?: string;
     status: 'pending' | 'approved' | 'rejected';
     createdAt: string;
 }
@@ -327,7 +329,33 @@ export default function StudentManagementScreen() {
         const department = departments.find(d => String(d._id) === String(departmentId));
         return department?.name || 'N/A';
     };
+    const FIELD_LABELS: Record<string, string> = {
+        fullName: 'Họ và tên',
+        gender: 'Giới tính',
+        dateOfBirth: 'Ngày sinh',
+        email: 'Email',
+        phone: 'Số điện thoại',
+        address: 'Địa chỉ',
+        placeOfBirth: 'Nơi sinh',
+        'personalInfo.cccd': 'CCCD',
+        'personalInfo.ethnicity': 'Dân tộc',
+        'personalInfo.nationality': 'Quốc tịch',
+    };
 
+    // Lấy MSSV dù studentId là object (đã populate) hay chuỗi
+    const getRequestMssv = (req: UpdateRequest) =>
+        typeof req.studentId === 'object' && req.studentId !== null
+            ? req.studentId.studentId
+            : String(req.studentId ?? '');
+
+    // Lấy giá trị hiện tại của sinh viên theo đường dẫn, ví dụ 'personalInfo.cccd'
+    const getCurrentValue = (req: UpdateRequest, path: string) => {
+        const mssv = getRequestMssv(req);
+        const student = students.find(s => s.studentId === mssv);
+        if (!student) return '';
+        const value = path.split('.').reduce((obj: any, key) => obj?.[key], student);
+        return value == null ? '' : String(value);
+    };
     const handleViewDetail = (student: Student) => {
         setSelectedStudent(student);
         setDetailModalVisible(true);
@@ -503,574 +531,590 @@ export default function StudentManagementScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.safeContainer} edges={['top', 'right']}> 
-        <View style={styles.container}>
-            {/* Header */}
-            <AppHeader
-                title="Quản lý sinh viên"
-                backFallback="/admin/dashboard"
-                actions={[
-                    {
-                        icon: 'add-circle',
-                        onPress: () => router.push('/admin/create-student' as any),
-                    },
-                ]}
-            />
+        <SafeAreaView style={styles.safeContainer} edges={['top', 'right']}>
+            <View style={styles.container}>
+                {/* Header */}
+                <AppHeader
+                    title="Quản lý sinh viên"
+                    backFallback="/admin/dashboard"
+                    actions={[
+                        {
+                            icon: 'add-circle',
+                            onPress: () => router.push('/admin/create-student' as any),
+                        },
+                    ]}
+                />
 
-            {/* Thống kê */}
-            <View style={styles.statsContainer}>
-                <TouchableOpacity
-                    style={[styles.statCard, selectedClass === 'All' && searchQuery.trim() === '' && { borderColor: '#007AFF', borderWidth: 1 }]}
-                    onPress={() => {
-                        setSelectedClass('All');
-                        setSearchQuery('');
-                    }}
-                >
-                    <Text style={styles.statNumber}>{students.length}</Text>
-                    <Text style={styles.statLabel}>Tổng SV</Text>
-                </TouchableOpacity>
-                <View style={[styles.statCard, styles.statCardActive]}>
-                    <Text style={styles.statNumber}>
-                        {students.filter((s) => s.status === 'active').length}
-                    </Text>
-                    <Text style={styles.statLabel}>Đang học</Text>
-                </View>
-                <View style={[styles.statCard, styles.statCardInactive]}>
-                    <Text style={styles.statNumber}>
-                        {students.filter((s) => s.status === 'inactive').length}
-                    </Text>
-                    <Text style={styles.statLabel}>Nghỉ học</Text>
-                </View>
-                <TouchableOpacity
-                    style={[styles.statCard, styles.statCardRequest]}
-                    onPress={() => setRequestModalVisible(true)}
-                >
-                    <Text style={styles.statNumber}>{pendingRequests.length}</Text>
-                    <Text style={styles.statLabel}>Yêu cầu</Text>
-                    {pendingRequests.length > 0 && (
-                        <View style={styles.badge}>
-                            <Text style={styles.badgeText}>{pendingRequests.length}</Text>
-                        </View>
-                    )}
-                </TouchableOpacity>
-            </View>
-
-            {/* Search - Thay đổi gợi ý nhập liệu cho rõ ràng */}
-            <Searchbar
-                placeholder={selectedClass === 'All' ? "Tìm kiếm tên hoặc MSSV..." : `Tìm sinh viên lớp ${selectedClass}...`}
-                onChangeText={handleSearch}
-                value={searchQuery}
-                style={styles.searchBar}
-                iconColor="#007AFF"
-            />
-
-            {/* LOGIC HIỂN THỊ CHÍNH (Đã sửa lỗi để kết hợp tìm kiếm) */}
-            {(selectedClass === 'All' && !isSearchingGlobal) ? (
-                /* --- TRƯỜNG HỢP 1: HIỂN THỊ BỘ LỌC KHOA & DANH SÁCH LỚP --- */
-                <View style={styles.listContainer}>
-                    {/* Bộ lọc Khoa */}
-                    <View style={{ marginBottom: 12 }}>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                            {faculties.map((faculty) => (
-                                <Chip
-                                    key={faculty._id}
-                                    selected={selectedFacultyFilter === String(faculty._id)}
-                                    onPress={() => setSelectedFacultyFilter(String(faculty._id))}
-                                    style={{
-                                        marginRight: 8,
-                                        backgroundColor: selectedFacultyFilter === String(faculty._id) ? '#007AFF' : '#E8E8E8',
-                                        borderRadius: 20
-                                    }}
-                                    textStyle={{
-                                        color: selectedFacultyFilter === String(faculty._id) ? '#FFF' : '#333'
-                                    }}
-                                >
-                                    {faculty.name}
-                                </Chip>
-                            ))}
-                        </ScrollView>
+                {/* Thống kê */}
+                <View style={styles.statsContainer}>
+                    <TouchableOpacity
+                        style={[styles.statCard, selectedClass === 'All' && searchQuery.trim() === '' && { borderColor: '#007AFF', borderWidth: 1 }]}
+                        onPress={() => {
+                            setSelectedClass('All');
+                            setSearchQuery('');
+                        }}
+                    >
+                        <Text style={styles.statNumber}>{students.length}</Text>
+                        <Text style={styles.statLabel}>Tổng SV</Text>
+                    </TouchableOpacity>
+                    <View style={[styles.statCard, styles.statCardActive]}>
+                        <Text style={styles.statNumber}>
+                            {students.filter((s) => s.status === 'active').length}
+                        </Text>
+                        <Text style={styles.statLabel}>Đang học</Text>
                     </View>
-
-                    {/* Danh sách lớp thuộc Khoa đã chọn */}
-                    <ScrollView refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={loadData} />}>
-                        {!selectedFacultyFilter ? (
-                            <View style={styles.emptyContainer}>
-                                <Ionicons name="funnel-outline" size={64} color="#ccc" />
-                                <Text style={styles.emptyText}>Vui lòng chọn Khoa</Text>
+                    <View style={[styles.statCard, styles.statCardInactive]}>
+                        <Text style={styles.statNumber}>
+                            {students.filter((s) => s.status === 'inactive').length}
+                        </Text>
+                        <Text style={styles.statLabel}>Nghỉ học</Text>
+                    </View>
+                    <TouchableOpacity
+                        style={[styles.statCard, styles.statCardRequest]}
+                        onPress={() => setRequestModalVisible(true)}
+                    >
+                        <Text style={styles.statNumber}>{pendingRequests.length}</Text>
+                        <Text style={styles.statLabel}>Yêu cầu</Text>
+                        {pendingRequests.length > 0 && (
+                            <View style={styles.badge}>
+                                <Text style={styles.badgeText}>{pendingRequests.length}</Text>
                             </View>
-                        ) : classesInSelectedFaculty.length === 0 ? (
-                            <View style={styles.emptyContainer}>
-                                <Ionicons name="folder-open-outline" size={64} color="#ccc" />
-                                <Text style={styles.emptyText}>Chưa có lớp nào trong Khoa này</Text>
-                            </View>
-                        ) : (
-                            classesInSelectedFaculty.map((cls) => {
-                                // Tính sĩ số
-                                const studentCount = students.filter(s => s.class === cls).length;
-                                // Tìm Khoa Name để hiển thị
-                                const facName = getFacultyName(selectedFacultyFilter);
+                        )}
+                    </TouchableOpacity>
+                </View>
 
-                                return (
-                                    <TouchableOpacity
-                                        key={cls}
+                {/* Search - Thay đổi gợi ý nhập liệu cho rõ ràng */}
+                <Searchbar
+                    placeholder={selectedClass === 'All' ? "Tìm kiếm tên hoặc MSSV..." : `Tìm sinh viên lớp ${selectedClass}...`}
+                    onChangeText={handleSearch}
+                    value={searchQuery}
+                    style={styles.searchBar}
+                    iconColor="#007AFF"
+                />
+
+                {/* LOGIC HIỂN THỊ CHÍNH (Đã sửa lỗi để kết hợp tìm kiếm) */}
+                {(selectedClass === 'All' && !isSearchingGlobal) ? (
+                    /* --- TRƯỜNG HỢP 1: HIỂN THỊ BỘ LỌC KHOA & DANH SÁCH LỚP --- */
+                    <View style={styles.listContainer}>
+                        {/* Bộ lọc Khoa */}
+                        <View style={{ marginBottom: 12 }}>
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                                {faculties.map((faculty) => (
+                                    <Chip
+                                        key={faculty._id}
+                                        selected={selectedFacultyFilter === String(faculty._id)}
+                                        onPress={() => setSelectedFacultyFilter(String(faculty._id))}
                                         style={{
-                                            flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-                                            backgroundColor: '#FFF', padding: 16, marginBottom: 12, borderRadius: 12,
-                                            shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 2, elevation: 2
+                                            marginRight: 8,
+                                            backgroundColor: selectedFacultyFilter === String(faculty._id) ? '#007AFF' : '#E8E8E8',
+                                            borderRadius: 20
                                         }}
-                                        onPress={() => {
-                                            setSelectedClass(cls);
-                                            setSearchQuery(''); // Xóa thanh tìm kiếm khi vào lớp
+                                        textStyle={{
+                                            color: selectedFacultyFilter === String(faculty._id) ? '#FFF' : '#333'
                                         }}
                                     >
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                                            <Ionicons name="school" size={28} color="#007AFF" />
-                                            <View style={{ flex: 1 }}>
-                                                <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1a1a2e' }}>Lớp {cls}</Text>
-                                                <Text style={{ fontSize: 13, color: '#666', marginTop: 2 }} numberOfLines={1}>{facName} • {studentCount} sinh viên</Text>
-                                            </View>
-                                        </View>
-                                        <Ionicons name="chevron-forward" size={24} color="#ccc" />
-                                    </TouchableOpacity>
-                                );
-                            })
-                        )}
-                        <View style={styles.footer} />
-                    </ScrollView>
-                </View>
-            ) : (
-                /* --- TRƯỜNG HỢP 2: HIỂN THỊ DANH SÁCH SINH VIÊN TRONG LỚP HOẶC KẾT QUẢ TÌM KIẾM TOÀN CỤC --- */
-                <View style={styles.listContainer}>
-                    {/* Thanh tiêu đề lớp hoặc tiêu đề Tìm kiếm */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#E8E8E8' }}>
-                        <TouchableOpacity
-                            onPress={() => {
-                                setSelectedClass('All');
-                                setSearchQuery(''); // Xóa chữ đã gõ để quay về màn hình danh sách lớp ban đầu
-                            }}
-                            style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-                        >
-                            <Ionicons name="arrow-back" size={20} color="#007AFF" />
-                            <Text style={{ fontSize: 14, color: '#007AFF', fontWeight: '500' }}>Quay lại</Text>
-                        </TouchableOpacity>
-                        <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#1a1a2e', marginLeft: 'auto' }}>
-                            {isSearchingGlobal ? `Kết quả tìm: "${searchQuery}"` : `Lớp ${selectedClass}`}
-                        </Text>
-                    </View>
-
-                    {/* Danh sách sinh viên */}
-                    <ScrollView refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={loadData} />}>
-                        {filteredStudents.map((student) => (
-                            <Card key={student._id} style={styles.studentCard}>
-                                <Card.Content>
-                                    <View style={styles.studentHeader}>
-                                        <View style={styles.studentInfo}>
-                                            <View style={styles.avatar}>
-                                                <Text style={styles.avatarText}>
-                                                    {(student.fullName || 'S').charAt(0)}
-                                                </Text>
-                                            </View>
-
-                                            <View style={styles.studentTextContainer}>
-                                                <Text style={styles.studentName}>{student.fullName}</Text>
-                                                <Text style={styles.studentId}>MSSV: {student.studentId}</Text>
-                                                {/* Hiển thị thêm lớp của SV nếu đang tìm kiếm toàn cục */}
-                                                {isSearchingGlobal && (
-                                                    <Text style={{ fontSize: 12, color: '#666', marginTop: 2 }}>Lớp: {student.class}</Text>
-                                                )}
-                                            </View>
-                                        </View>
-
-                                        <Chip
-                                            style={[
-                                                styles.statusChip,
-                                                student.status === 'active' ? styles.statusActive : styles.statusInactive,
-                                            ]}
-                                            textStyle={styles.statusChipText}
-                                        >
-                                            {student.status === 'active' ? 'Đang học' : 'Nghỉ học'}
-                                        </Chip>
-                                    </View>
-
-                                    <View style={styles.studentActions}>
-                                        <TouchableOpacity
-                                            style={[styles.actionButton, styles.actionView]}
-                                            onPress={() => handleViewDetail(student)}
-                                        >
-                                            <Ionicons name="eye" size={20} color="#007AFF" />
-                                            <Text style={styles.actionText}>Xem</Text>
-                                        </TouchableOpacity>
-
-                                        <TouchableOpacity
-                                            style={[styles.actionButton, styles.actionEdit]}
-                                            onPress={() => handleEdit(student)}
-                                        >
-                                            <Ionicons name="pencil" size={20} color="#FF8A4C" />
-                                            <Text style={styles.actionText}>Sửa</Text>
-                                        </TouchableOpacity>
-
-                                        <TouchableOpacity
-                                            style={[styles.actionButton, styles.actionDelete]}
-                                            onPress={() => handleDeleteStudent(student)}
-                                        >
-                                            <Ionicons name="trash" size={20} color="#FF3B30" />
-                                            <Text style={styles.actionText}>Xóa</Text>
-                                        </TouchableOpacity>
-                                    </View>
-                                </Card.Content>
-                            </Card>
-                        ))}
-
-                        {filteredStudents.length === 0 && (
-                            <View style={styles.emptyContainer}>
-                                <Ionicons name="people-outline" size={64} color="#ccc" />
-                                <Text style={styles.emptyText}>Không tìm thấy sinh viên nào phù hợp</Text>
-                            </View>
-                        )}
-                        <View style={styles.footer} />
-                    </ScrollView>
-                </View>
-            )}
-
-            {/* ============================================== */}
-            {/* CÁC MODAL BÊN DƯỚI */}
-            {/* ============================================== */}
-
-            {/* Modal chi tiết sinh viên */}
-            <Modal
-                animationType="slide"
-                transparent
-                visible={detailModalVisible}
-                onRequestClose={() => setDetailModalVisible(false)}
-            >
-                <View style={styles.modalOverlay}>
-                    <ScrollView style={styles.modalContent}>
-                        <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>Thông tin sinh viên</Text>
-                            <TouchableOpacity onPress={() => setDetailModalVisible(false)}>
-                                <Ionicons name="close" size={28} color="#333" />
-                            </TouchableOpacity>
+                                        {faculty.name}
+                                    </Chip>
+                                ))}
+                            </ScrollView>
                         </View>
 
-                        {selectedStudent && (
-                            <>
-                                {/* 1. Thông tin học vấn */}
-                                <Card style={styles.infoCard}>
-                                    <Card.Title title="📚 Thông tin học vấn" />
+                        {/* Danh sách lớp thuộc Khoa đã chọn */}
+                        <ScrollView refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={loadData} />}>
+                            {!selectedFacultyFilter ? (
+                                <View style={styles.emptyContainer}>
+                                    <Ionicons name="funnel-outline" size={64} color="#ccc" />
+                                    <Text style={styles.emptyText}>Vui lòng chọn Khoa</Text>
+                                </View>
+                            ) : classesInSelectedFaculty.length === 0 ? (
+                                <View style={styles.emptyContainer}>
+                                    <Ionicons name="folder-open-outline" size={64} color="#ccc" />
+                                    <Text style={styles.emptyText}>Chưa có lớp nào trong Khoa này</Text>
+                                </View>
+                            ) : (
+                                classesInSelectedFaculty.map((cls) => {
+                                    // Tính sĩ số
+                                    const studentCount = students.filter(s => s.class === cls).length;
+                                    // Tìm Khoa Name để hiển thị
+                                    const facName = getFacultyName(selectedFacultyFilter);
+
+                                    return (
+                                        <TouchableOpacity
+                                            key={cls}
+                                            style={{
+                                                flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+                                                backgroundColor: '#FFF', padding: 16, marginBottom: 12, borderRadius: 12,
+                                                shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 2, elevation: 2
+                                            }}
+                                            onPress={() => {
+                                                setSelectedClass(cls);
+                                                setSearchQuery(''); // Xóa thanh tìm kiếm khi vào lớp
+                                            }}
+                                        >
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                                                <Ionicons name="school" size={28} color="#007AFF" />
+                                                <View style={{ flex: 1 }}>
+                                                    <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1a1a2e' }}>Lớp {cls}</Text>
+                                                    <Text style={{ fontSize: 13, color: '#666', marginTop: 2 }} numberOfLines={1}>{facName} • {studentCount} sinh viên</Text>
+                                                </View>
+                                            </View>
+                                            <Ionicons name="chevron-forward" size={24} color="#ccc" />
+                                        </TouchableOpacity>
+                                    );
+                                })
+                            )}
+                            <View style={styles.footer} />
+                        </ScrollView>
+                    </View>
+                ) : (
+                    /* --- TRƯỜNG HỢP 2: HIỂN THỊ DANH SÁCH SINH VIÊN TRONG LỚP HOẶC KẾT QUẢ TÌM KIẾM TOÀN CỤC --- */
+                    <View style={styles.listContainer}>
+                        {/* Thanh tiêu đề lớp hoặc tiêu đề Tìm kiếm */}
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#E8E8E8' }}>
+                            <TouchableOpacity
+                                onPress={() => {
+                                    setSelectedClass('All');
+                                    setSearchQuery(''); // Xóa chữ đã gõ để quay về màn hình danh sách lớp ban đầu
+                                }}
+                                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                            >
+                                <Ionicons name="arrow-back" size={20} color="#007AFF" />
+                                <Text style={{ fontSize: 14, color: '#007AFF', fontWeight: '500' }}>Quay lại</Text>
+                            </TouchableOpacity>
+                            <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#1a1a2e', marginLeft: 'auto' }}>
+                                {isSearchingGlobal ? `Kết quả tìm: "${searchQuery}"` : `Lớp ${selectedClass}`}
+                            </Text>
+                        </View>
+
+                        {/* Danh sách sinh viên */}
+                        <ScrollView refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={loadData} />}>
+                            {filteredStudents.map((student) => (
+                                <Card key={student._id} style={styles.studentCard}>
                                     <Card.Content>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Trạng thái:</Text>
-                                            <Chip style={selectedStudent.status === 'active' ? styles.statusActive : styles.statusInactive}>
-                                                {selectedStudent.status === 'active' ? 'Đang học' : 'Nghỉ học'}
+                                        <View style={styles.studentHeader}>
+                                            <View style={styles.studentInfo}>
+                                                <View style={styles.avatar}>
+                                                    <Text style={styles.avatarText}>
+                                                        {(student.fullName || 'S').charAt(0)}
+                                                    </Text>
+                                                </View>
+
+                                                <View style={styles.studentTextContainer}>
+                                                    <Text style={styles.studentName}>{student.fullName}</Text>
+                                                    <Text style={styles.studentId}>MSSV: {student.studentId}</Text>
+                                                    {/* Hiển thị thêm lớp của SV nếu đang tìm kiếm toàn cục */}
+                                                    {isSearchingGlobal && (
+                                                        <Text style={{ fontSize: 12, color: '#666', marginTop: 2 }}>Lớp: {student.class}</Text>
+                                                    )}
+                                                </View>
+                                            </View>
+
+                                            <Chip
+                                                style={[
+                                                    styles.statusChip,
+                                                    student.status === 'active' ? styles.statusActive : styles.statusInactive,
+                                                ]}
+                                                textStyle={styles.statusChipText}
+                                            >
+                                                {student.status === 'active' ? 'Đang học' : 'Nghỉ học'}
                                             </Chip>
                                         </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Mã hồ sơ:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent._id}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Ngày vào trường:</Text>
-                                            <Text style={styles.infoValue}>
-                                                {selectedStudent.createdAt ? new Date(selectedStudent.createdAt).toLocaleDateString('vi-VN') : 'Chưa cập nhật'}
-                                            </Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Lớp học:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.class || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Cơ sở:</Text>
-                                            <Text style={styles.infoValue}>Trường Đại học Kỹ thuật - Công nghệ Cần Thơ</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Bậc đào tạo:</Text>
-                                            <Text style={styles.infoValue}>Đại học chính quy</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Loại hình đào tạo:</Text>
-                                            <Text style={styles.infoValue}>Chính quy</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Khoa:</Text>
-                                            <Text style={styles.infoValue}>{getFacultyName(selectedStudent.facultyId as string)}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Ngành:</Text>
-                                            <Text style={styles.infoValue}>{getDepartmentName(selectedStudent.departmentId as string)}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Chuyên ngành:</Text>
-                                            <Text style={styles.infoValue}>{getDepartmentName(selectedStudent.departmentId as string)}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Khóa học:</Text>
-                                            <Text style={styles.infoValue}>
-                                                {selectedStudent.academicInfo?.courseYear ||
-                                                    (selectedStudent.class ? `Khóa ${selectedStudent.class.replace(/[^0-9]/g, '').substring(0, 2)}` : 'Chưa cập nhật')}
-                                            </Text>
-                                        </View>
-                                    </Card.Content>
-                                </Card>
 
-                                {/* 2. Thông tin cá nhân */}
-                                <Card style={styles.infoCard}>
-                                    <Card.Title title="👤 Thông tin cá nhân" />
-                                    <Card.Content>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Ngày sinh:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.dateOfBirth || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Dân tộc:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.personalInfo?.ethnicity || 'Kinh'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Tôn giáo:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.personalInfo?.religion || 'Không'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Quốc tịch:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.personalInfo?.nationality || 'Việt Nam'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Số CCCD:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.personalInfo?.cccd || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Ngày cấp:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.personalInfo?.cccdIssueDate || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Nơi cấp:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.personalInfo?.cccdIssuePlace || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Diện chính sách:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.personalInfo?.policyType || 'Không'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Điện thoại:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.phone || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Email:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.email || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Địa chỉ:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.address || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                    </Card.Content>
-                                </Card>
-
-                                {/* 3. Thông tin gia đình */}
-                                <Card style={styles.infoCard}>
-                                    <Card.Title title="👨‍👩‍👦 Thông tin gia đình" />
-                                    <Card.Content>
-                                        <Text style={[styles.sectionTitle, { color: '#007AFF' }]}>Thông tin Cha</Text>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Họ và tên:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.familyInfo?.father?.name || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Năm sinh:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.familyInfo?.father?.birthYear || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Nghề nghiệp:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.familyInfo?.father?.occupation || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Điện thoại:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.familyInfo?.father?.phone || 'Chưa cập nhật'}</Text>
-                                        </View>
-
-                                        <Text style={[styles.sectionTitle, { marginTop: 16, color: '#e83e8c' }]}>Thông tin Mẹ</Text>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Họ và tên:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.familyInfo?.mother?.name || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Năm sinh:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.familyInfo?.mother?.birthYear || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Nghề nghiệp:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.familyInfo?.mother?.occupation || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                        <View style={styles.infoRow}>
-                                            <Text style={styles.infoLabel}>Điện thoại:</Text>
-                                            <Text style={styles.infoValue}>{selectedStudent.familyInfo?.mother?.phone || 'Chưa cập nhật'}</Text>
-                                        </View>
-                                    </Card.Content>
-                                </Card>
-                            </>
-                        )}
-
-                        {/* 4. Nút đóng an toàn */}
-                        <View style={{ paddingHorizontal: 16, marginTop: 24, marginBottom: 30 }}>
-                            <Button
-                                mode="contained"
-                                onPress={() => setDetailModalVisible(false)}
-                                style={{ backgroundColor: '#007AFF', borderRadius: 8, paddingVertical: 4 }}
-                                labelStyle={{ fontSize: 16, fontWeight: 'bold' }}
-                            >
-                                Đóng
-                            </Button>
-                        </View>
-
-                    </ScrollView>
-                </View>
-            </Modal>
-
-            {/* Modal chỉnh sửa sinh viên */}
-            <Modal
-                animationType="slide"
-                transparent
-                visible={editModalVisible}
-                onRequestClose={() => setEditModalVisible(false)}
-            >
-                <View style={styles.modalOverlay}>
-                    <ScrollView style={styles.modalContent}>
-                        <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>Sửa thông tin sinh viên</Text>
-                            <TouchableOpacity onPress={() => setEditModalVisible(false)}>
-                                <Ionicons name="close" size={28} color="#333" />
-                            </TouchableOpacity>
-                        </View>
-
-                        <View style={{ padding: 16 }}>
-                            <TextInput
-                                label="Họ và tên"
-                                value={editForm.fullName}
-                                onChangeText={(text) => setEditForm({ ...editForm, fullName: text })}
-                                style={{ marginBottom: 12 }}
-                                mode="outlined"
-                            />
-                            <TextInput
-                                label="Số điện thoại"
-                                value={editForm.phone}
-                                onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
-                                keyboardType="phone-pad"
-                                style={{ marginBottom: 12 }}
-                                mode="outlined"
-                            />
-                            <TextInput
-                                label="Ngày sinh"
-                                value={editForm.dateOfBirth}
-                                onChangeText={(text) => setEditForm({ ...editForm, dateOfBirth: text })}
-                                placeholder="DD/MM/YYYY (VD: 15/08/2003)"
-                                style={{ marginBottom: 12 }}
-                                mode="outlined"
-                            />
-                            <TextInput
-                                label="Lớp học"
-                                value={editForm.class}
-                                onChangeText={(text) => setEditForm({ ...editForm, class: text })}
-                                style={{ marginBottom: 12 }}
-                                mode="outlined"
-                            />
-                            <TextInput
-                                label="Khóa học (VD: Khóa 23)"
-                                value={editForm.courseYear}
-                                onChangeText={(text) => setEditForm({ ...editForm, courseYear: text })}
-                                style={{ marginBottom: 12 }}
-                                mode="outlined"
-                            />
-                            <TextInput
-                                label="Địa chỉ liên hệ"
-                                value={editForm.address}
-                                onChangeText={(text) => setEditForm({ ...editForm, address: text })}
-                                multiline
-                                numberOfLines={3}
-                                style={{ marginBottom: 16 }}
-                                mode="outlined"
-                            />
-
-                            <Text style={{ fontSize: 16, fontWeight: 'bold', marginBottom: 8 }}>Trạng thái:</Text>
-                            <View style={{ flexDirection: 'row', marginBottom: 20 }}>
-                                <Chip
-                                    selected={editForm.status === 'active'}
-                                    onPress={() => setEditForm({ ...editForm, status: 'active' })}
-                                    style={{ marginRight: 12 }}
-                                >
-                                    Đang học
-                                </Chip>
-                                <Chip
-                                    selected={editForm.status === 'inactive'}
-                                    onPress={() => setEditForm({ ...editForm, status: 'inactive' })}
-                                >
-                                    Nghỉ học
-                                </Chip>
-                            </View>
-
-                            <Button mode="contained" onPress={handleUpdateStudent} style={{ backgroundColor: '#007AFF', padding: 4 }}>
-                                Lưu Thay Đổi
-                            </Button>
-                        </View>
-                        <View style={{ height: 40 }} />
-                    </ScrollView>
-                </View>
-            </Modal>
-
-            {/* Modal hiển thị danh sách yêu cầu cập nhật */}
-            <Modal
-                animationType="slide"
-                transparent
-                visible={requestModalVisible}
-                onRequestClose={() => setRequestModalVisible(false)}
-            >
-                <View style={styles.modalOverlay}>
-                    <View style={[styles.modalContent, { maxHeight: '80%' }]}>
-                        <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>Yêu cầu cập nhật ({pendingRequests.length})</Text>
-                            <TouchableOpacity onPress={() => setRequestModalVisible(false)}>
-                                <Ionicons name="close" size={28} color="#333" />
-                            </TouchableOpacity>
-                        </View>
-
-                        <ScrollView style={{ padding: 12 }}>
-                            {pendingRequests.map((req) => (
-                                <Card key={req._id} style={{ marginBottom: 12, elevation: 2 }}>
-                                    <Card.Content>
-                                        <Text style={{ fontWeight: 'bold', fontSize: 16 }}>{req.studentName}</Text>
-                                        <Text style={{ color: '#666', marginVertical: 4 }}>MSSV: {req.studentId}</Text>
-
-                                        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12 }}>
-                                            <Button
-                                                mode="outlined"
-                                                textColor="#FF3B30"
-                                                onPress={() => handleRejectRequest(req)}
-                                                style={{ marginRight: 8, borderColor: '#FF3B30' }}
+                                        <View style={styles.studentActions}>
+                                            <TouchableOpacity
+                                                style={[styles.actionButton, styles.actionView]}
+                                                onPress={() => handleViewDetail(student)}
                                             >
-                                                Từ chối
-                                            </Button>
-                                            <Button
-                                                mode="contained"
-                                                buttonColor="#34C759"
-                                                onPress={() => handleApproveRequest(req)}
+                                                <Ionicons name="eye" size={20} color="#007AFF" />
+                                                <Text style={styles.actionText}>Xem</Text>
+                                            </TouchableOpacity>
+
+                                            <TouchableOpacity
+                                                style={[styles.actionButton, styles.actionEdit]}
+                                                onPress={() => handleEdit(student)}
                                             >
-                                                Duyệt
-                                            </Button>
+                                                <Ionicons name="pencil" size={20} color="#FF8A4C" />
+                                                <Text style={styles.actionText}>Sửa</Text>
+                                            </TouchableOpacity>
+
+                                            <TouchableOpacity
+                                                style={[styles.actionButton, styles.actionDelete]}
+                                                onPress={() => handleDeleteStudent(student)}
+                                            >
+                                                <Ionicons name="trash" size={20} color="#FF3B30" />
+                                                <Text style={styles.actionText}>Xóa</Text>
+                                            </TouchableOpacity>
                                         </View>
                                     </Card.Content>
                                 </Card>
                             ))}
 
-                            {pendingRequests.length === 0 && (
-                                <View style={{ alignItems: 'center', marginVertical: 40 }}>
-                                    <Ionicons name="checkmark-circle-outline" size={64} color="#34C759" />
-                                    <Text style={{ marginTop: 8, color: '#666' }}>Không có yêu cầu nào đang chờ xử lý</Text>
+                            {filteredStudents.length === 0 && (
+                                <View style={styles.emptyContainer}>
+                                    <Ionicons name="people-outline" size={64} color="#ccc" />
+                                    <Text style={styles.emptyText}>Không tìm thấy sinh viên nào phù hợp</Text>
                                 </View>
                             )}
+                            <View style={styles.footer} />
                         </ScrollView>
                     </View>
-                </View>
-            </Modal>
-            
-        </View>
+                )}
 
-         </SafeAreaView>
+                {/* ============================================== */}
+                {/* CÁC MODAL BÊN DƯỚI */}
+                {/* ============================================== */}
+
+                {/* Modal chi tiết sinh viên */}
+                <Modal
+                    animationType="slide"
+                    transparent
+                    visible={detailModalVisible}
+                    onRequestClose={() => setDetailModalVisible(false)}
+                >
+                    <View style={styles.modalOverlay}>
+                        <ScrollView style={styles.modalContent}>
+                            <View style={styles.modalHeader}>
+                                <Text style={styles.modalTitle}>Thông tin sinh viên</Text>
+                                <TouchableOpacity onPress={() => setDetailModalVisible(false)}>
+                                    <Ionicons name="close" size={28} color="#333" />
+                                </TouchableOpacity>
+                            </View>
+
+                            {selectedStudent && (
+                                <>
+                                    {/* 1. Thông tin học vấn */}
+                                    <Card style={styles.infoCard}>
+                                        <Card.Title title="📚 Thông tin học vấn" />
+                                        <Card.Content>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Trạng thái:</Text>
+                                                <Chip style={selectedStudent.status === 'active' ? styles.statusActive : styles.statusInactive}>
+                                                    {selectedStudent.status === 'active' ? 'Đang học' : 'Nghỉ học'}
+                                                </Chip>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Mã hồ sơ:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent._id}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Ngày vào trường:</Text>
+                                                <Text style={styles.infoValue}>
+                                                    {selectedStudent.createdAt ? new Date(selectedStudent.createdAt).toLocaleDateString('vi-VN') : 'Chưa cập nhật'}
+                                                </Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Lớp học:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.class || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Cơ sở:</Text>
+                                                <Text style={styles.infoValue}>Trường Đại học Kỹ thuật - Công nghệ Cần Thơ</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Bậc đào tạo:</Text>
+                                                <Text style={styles.infoValue}>Đại học chính quy</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Loại hình đào tạo:</Text>
+                                                <Text style={styles.infoValue}>Chính quy</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Khoa:</Text>
+                                                <Text style={styles.infoValue}>{getFacultyName(selectedStudent.facultyId as string)}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Ngành:</Text>
+                                                <Text style={styles.infoValue}>{getDepartmentName(selectedStudent.departmentId as string)}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Chuyên ngành:</Text>
+                                                <Text style={styles.infoValue}>{getDepartmentName(selectedStudent.departmentId as string)}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Khóa học:</Text>
+                                                <Text style={styles.infoValue}>
+                                                    {selectedStudent.academicInfo?.courseYear ||
+                                                        (selectedStudent.class ? `Khóa ${selectedStudent.class.replace(/[^0-9]/g, '').substring(0, 2)}` : 'Chưa cập nhật')}
+                                                </Text>
+                                            </View>
+                                        </Card.Content>
+                                    </Card>
+
+                                    {/* 2. Thông tin cá nhân */}
+                                    <Card style={styles.infoCard}>
+                                        <Card.Title title="👤 Thông tin cá nhân" />
+                                        <Card.Content>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Ngày sinh:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.dateOfBirth || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Dân tộc:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.personalInfo?.ethnicity || 'Kinh'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Tôn giáo:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.personalInfo?.religion || 'Không'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Quốc tịch:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.personalInfo?.nationality || 'Việt Nam'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Số CCCD:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.personalInfo?.cccd || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Ngày cấp:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.personalInfo?.cccdIssueDate || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Nơi cấp:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.personalInfo?.cccdIssuePlace || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Diện chính sách:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.personalInfo?.policyType || 'Không'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Điện thoại:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.phone || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Email:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.email || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Địa chỉ:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.address || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                        </Card.Content>
+                                    </Card>
+
+                                    {/* 3. Thông tin gia đình */}
+                                    <Card style={styles.infoCard}>
+                                        <Card.Title title="👨‍👩‍👦 Thông tin gia đình" />
+                                        <Card.Content>
+                                            <Text style={[styles.sectionTitle, { color: '#007AFF' }]}>Thông tin Cha</Text>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Họ và tên:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.familyInfo?.father?.name || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Năm sinh:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.familyInfo?.father?.birthYear || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Nghề nghiệp:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.familyInfo?.father?.occupation || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Điện thoại:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.familyInfo?.father?.phone || 'Chưa cập nhật'}</Text>
+                                            </View>
+
+                                            <Text style={[styles.sectionTitle, { marginTop: 16, color: '#e83e8c' }]}>Thông tin Mẹ</Text>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Họ và tên:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.familyInfo?.mother?.name || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Năm sinh:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.familyInfo?.mother?.birthYear || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Nghề nghiệp:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.familyInfo?.mother?.occupation || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                            <View style={styles.infoRow}>
+                                                <Text style={styles.infoLabel}>Điện thoại:</Text>
+                                                <Text style={styles.infoValue}>{selectedStudent.familyInfo?.mother?.phone || 'Chưa cập nhật'}</Text>
+                                            </View>
+                                        </Card.Content>
+                                    </Card>
+                                </>
+                            )}
+
+                            {/* 4. Nút đóng an toàn */}
+                            <View style={{ paddingHorizontal: 16, marginTop: 24, marginBottom: 30 }}>
+                                <Button
+                                    mode="contained"
+                                    onPress={() => setDetailModalVisible(false)}
+                                    style={{ backgroundColor: '#007AFF', borderRadius: 8, paddingVertical: 4 }}
+                                    labelStyle={{ fontSize: 16, fontWeight: 'bold' }}
+                                >
+                                    Đóng
+                                </Button>
+                            </View>
+
+                        </ScrollView>
+                    </View>
+                </Modal>
+
+                {/* Modal chỉnh sửa sinh viên */}
+                <Modal
+                    animationType="slide"
+                    transparent
+                    visible={editModalVisible}
+                    onRequestClose={() => setEditModalVisible(false)}
+                >
+                    <View style={styles.modalOverlay}>
+                        <ScrollView style={styles.modalContent}>
+                            <View style={styles.modalHeader}>
+                                <Text style={styles.modalTitle}>Sửa thông tin sinh viên</Text>
+                                <TouchableOpacity onPress={() => setEditModalVisible(false)}>
+                                    <Ionicons name="close" size={28} color="#333" />
+                                </TouchableOpacity>
+                            </View>
+
+                            <View style={{ padding: 16 }}>
+                                <TextInput
+                                    label="Họ và tên"
+                                    value={editForm.fullName}
+                                    onChangeText={(text) => setEditForm({ ...editForm, fullName: text })}
+                                    style={{ marginBottom: 12 }}
+                                    mode="outlined"
+                                />
+                                <TextInput
+                                    label="Số điện thoại"
+                                    value={editForm.phone}
+                                    onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
+                                    keyboardType="phone-pad"
+                                    style={{ marginBottom: 12 }}
+                                    mode="outlined"
+                                />
+                                <TextInput
+                                    label="Ngày sinh"
+                                    value={editForm.dateOfBirth}
+                                    onChangeText={(text) => setEditForm({ ...editForm, dateOfBirth: text })}
+                                    placeholder="DD/MM/YYYY (VD: 15/08/2003)"
+                                    style={{ marginBottom: 12 }}
+                                    mode="outlined"
+                                />
+                                <TextInput
+                                    label="Lớp học"
+                                    value={editForm.class}
+                                    onChangeText={(text) => setEditForm({ ...editForm, class: text })}
+                                    style={{ marginBottom: 12 }}
+                                    mode="outlined"
+                                />
+                                <TextInput
+                                    label="Khóa học (VD: Khóa 23)"
+                                    value={editForm.courseYear}
+                                    onChangeText={(text) => setEditForm({ ...editForm, courseYear: text })}
+                                    style={{ marginBottom: 12 }}
+                                    mode="outlined"
+                                />
+                                <TextInput
+                                    label="Địa chỉ liên hệ"
+                                    value={editForm.address}
+                                    onChangeText={(text) => setEditForm({ ...editForm, address: text })}
+                                    multiline
+                                    numberOfLines={3}
+                                    style={{ marginBottom: 16 }}
+                                    mode="outlined"
+                                />
+
+                                <Text style={{ fontSize: 16, fontWeight: 'bold', marginBottom: 8 }}>Trạng thái:</Text>
+                                <View style={{ flexDirection: 'row', marginBottom: 20 }}>
+                                    <Chip
+                                        selected={editForm.status === 'active'}
+                                        onPress={() => setEditForm({ ...editForm, status: 'active' })}
+                                        style={{ marginRight: 12 }}
+                                    >
+                                        Đang học
+                                    </Chip>
+                                    <Chip
+                                        selected={editForm.status === 'inactive'}
+                                        onPress={() => setEditForm({ ...editForm, status: 'inactive' })}
+                                    >
+                                        Nghỉ học
+                                    </Chip>
+                                </View>
+
+                                <Button mode="contained" onPress={handleUpdateStudent} style={{ backgroundColor: '#007AFF', padding: 4 }}>
+                                    Lưu Thay Đổi
+                                </Button>
+                            </View>
+                            <View style={{ height: 40 }} />
+                        </ScrollView>
+                    </View>
+                </Modal>
+
+                {/* Modal hiển thị danh sách yêu cầu cập nhật */}
+                <Modal
+                    animationType="slide"
+                    transparent
+                    visible={requestModalVisible}
+                    onRequestClose={() => setRequestModalVisible(false)}
+                >
+                    <View style={styles.modalOverlay}>
+                        <View style={[styles.modalContent, { maxHeight: '80%' }]}>
+                            <View style={styles.modalHeader}>
+                                <Text style={styles.modalTitle}>Yêu cầu cập nhật ({pendingRequests.length})</Text>
+                                <TouchableOpacity onPress={() => setRequestModalVisible(false)}>
+                                    <Ionicons name="close" size={28} color="#333" />
+                                </TouchableOpacity>
+                            </View>
+
+                            <ScrollView style={{ padding: 12 }}>
+                                {pendingRequests.map((req) => (
+                                    <Card key={req._id} style={{ marginBottom: 12, elevation: 2 }}>
+                                        <Card.Content>
+                                            <Text style={{ fontWeight: 'bold', fontSize: 16 }}>{req.studentName}</Text>
+                                            <Text style={{ color: '#666', marginVertical: 4 }}>MSSV: {getRequestMssv(req)}</Text>
+
+                                            {/* Các trường cần đổi: giá trị cũ → giá trị mới */}
+                                            {req.fields.map((f) => (
+                                                <View key={f} style={{ marginTop: 8 }}>
+                                                    <Text style={{ fontSize: 13, color: '#666' }}>{FIELD_LABELS[f] ?? f}</Text>
+                                                    <Text style={{ fontSize: 14 }}>
+                                                        {getCurrentValue(req, f) || '(trống)'} → <Text style={{ fontWeight: 'bold', color: '#007AFF' }}>
+                                                            {String(req.data?.[f] ?? '')}
+                                                        </Text>
+                                                    </Text>
+                                                </View>
+                                            ))}
+
+                                            {!!req.notes && (
+                                                <Text style={{ marginTop: 10, fontSize: 13, color: '#444' }}>Lý do: {req.notes}</Text>
+                                            )}
+
+                                            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 14 }}>
+                                                <Button
+                                                    mode="outlined"
+                                                    textColor="#FF3B30"
+                                                    onPress={() => handleRejectRequest(req)}
+                                                    style={{ marginRight: 8, borderColor: '#FF3B30' }}
+                                                >
+                                                    Từ chối
+                                                </Button>
+                                                <Button
+                                                    mode="contained"
+                                                    buttonColor="#34C759"
+                                                    onPress={() => handleApproveRequest(req)}
+                                                >
+                                                    Duyệt
+                                                </Button>
+                                            </View>
+                                        </Card.Content>
+                                    </Card>
+                                ))}
+
+                                {pendingRequests.length === 0 && (
+                                    <View style={{ alignItems: 'center', marginVertical: 40 }}>
+                                        <Ionicons name="checkmark-circle-outline" size={64} color="#34C759" />
+                                        <Text style={{ marginTop: 8, color: '#666' }}>Không có yêu cầu nào đang chờ xử lý</Text>
+                                    </View>
+                                )}
+                            </ScrollView>
+                        </View>
+                    </View>
+                </Modal>
+
+            </View>
+
+        </SafeAreaView>
     );
-    
+
 }

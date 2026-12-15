@@ -367,7 +367,7 @@ export default function ScheduleManagement() {
                             </Text>
                         ) : (
                             Object.keys(byDate)
-                                .sort()
+                                .sort((a , b) => b.localeCompare(a))
                                 .map((dateString) => (
                                     <View key={dateString} style={{ marginBottom: 16 }}>
                                         <View

@@ -4,7 +4,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { router, useNavigation } from 'expo-router';
 import { confirmAction, goBackOr, notify } from '../../../utils/confirm';
 import * as Sharing from 'expo-sharing';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentType } from 'react';
 import {
     ActivityIndicator,
     Linking,
@@ -13,7 +13,7 @@ import {
     TouchableOpacity,
     View
 } from 'react-native';
-import { WebView } from 'react-native-webview';
+import WebView from 'react-native-webview';
 
 export default function TermsScreen() {
   const navigation = useNavigation();

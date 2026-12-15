@@ -133,6 +133,7 @@ export default function HomeScreen() {
     const [loadingSchedule, setLoadingSchedule] = useState(true);
     const [loadingStats, setLoadingStats] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    
 
     // Hiện lên dần cho đỡ khô, chạy một lần lúc mở màn
     const fade = useRef(new Animated.Value(0)).current;
@@ -143,7 +144,7 @@ export default function HomeScreen() {
         [token]
     );
 
-    const studentName = user?.fullName || 'Sinh viên';
+    const studentName = user?.fullName  || 'Sinh viên';
     const studentCode = user?.studentId || '';
     const avatarUri = user?.avatar && /^https?:\/\//.test(user.avatar) ? user.avatar : null;
 

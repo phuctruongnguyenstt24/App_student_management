@@ -1,6 +1,7 @@
 // controllers/updateRequestController.js
 const UpdateRequest = require('../models/UpdateRequest');
 const User = require('../models/User');
+const Student = require('../models/Student');
 
 // Tạo yêu cầu cập nhật
 const createUpdateRequest = async (req, res) => {
@@ -113,10 +114,7 @@ const approveUpdateRequest = async (req, res) => {
 
     const request = await UpdateRequest.findById(id);
     if (!request) {
-      return res.status(404).json({
-        success: false,
-        message: 'Không tìm thấy yêu cầu'
-      });
+      return res.status(404).json({ success: false, message: 'Không tìm thấy yêu cầu' });
     }
 
     if (request.status !== 'pending') {
@@ -126,24 +124,51 @@ const approveUpdateRequest = async (req, res) => {
       });
     }
 
-    // Cập nhật thông tin cho sinh viên
-    const student = await User.findById(request.studentId);
-    if (!student) {
+    const user = await User.findById(request.studentId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    }
+
+    // Chỉ áp dụng những trường nằm trong danh sách cho phép
+    const ALLOWED_FIELDS = [
+      'fullName', 'gender', 'dateOfBirth', 'email', 'phone', 'address',
+      'placeOfBirth', 'personalInfo.cccd', 'personalInfo.ethnicity', 'personalInfo.nationality'
+    ];
+    const updateData = {};
+    request.fields.forEach(f => {
+      if (ALLOWED_FIELDS.includes(f) && request.data && request.data[f] !== undefined) {
+        updateData[f] = request.data[f];
+      }
+    });
+
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({ success: false, message: 'Không có dữ liệu hợp lệ để cập nhật' });
+    }
+
+    // User là nguồn dữ liệu chính của sinh viên
+    const updatedUser = await User.findByIdAndUpdate(
+      user._id,
+      { $set: updateData },
+      { returnDocument: 'after' }
+    );
+
+    if (!updatedUser) {
       return res.status(404).json({
         success: false,
-        message: 'Không tìm thấy sinh viên'
+        message: 'Không tìm thấy sinh viên để cập nhật'
       });
     }
 
-    // Cập nhật dữ liệu
-    const updateData = request.data;
-    const updatedStudent = await User.findByIdAndUpdate(
-      request.studentId,
-      { $set: updateData },
-      { new: true }
-    );
+    // Nếu có model Student riêng thì đồng bộ thêm, không có thì bỏ qua
+    try {
+      await Student.findOneAndUpdate(
+        { studentId: user.studentId },
+        { $set: updateData }
+      );
+    } catch (err) {
+      console.warn('Sync Student skipped:', err.message);
+    }
 
-    // Cập nhật trạng thái request
     request.status = 'approved';
     request.processedBy = req.user.id;
     request.processedAt = new Date();
@@ -153,15 +178,11 @@ const approveUpdateRequest = async (req, res) => {
       success: true,
       message: 'Duyệt yêu cầu cập nhật thành công',
       request,
-      student: updatedStudent
+      student: updatedUser
     });
-
   } catch (error) {
     console.error('Approve request error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Lỗi server: ' + error.message
-    });
+    res.status(500).json({ success: false, message: 'Lỗi server: ' + error.message });
   }
 };
 
@@ -169,7 +190,7 @@ const approveUpdateRequest = async (req, res) => {
 const rejectUpdateRequest = async (req, res) => {
   try {
     const { id } = req.params;
-    const { reason } = req.body;
+    const { reason } = req.body || {};
 
     if (req.user.role !== 'admin') {
       return res.status(403).json({

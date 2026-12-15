@@ -12,8 +12,3 @@ router.get('/evaluate', protect, isAdmin, rec.evaluate);
 
 module.exports = router;
 
-// ============================================================
-// Đăng ký trong server.js:
-//
-//   app.use('/api/recommendations', require('./routes/recommendationRoutes'));
-// ============================================================

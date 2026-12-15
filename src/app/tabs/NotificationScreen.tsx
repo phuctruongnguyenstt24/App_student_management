@@ -271,7 +271,7 @@ export default function NotificationScreen() {
                             </View>
                         }
                         ListFooterComponent={
-                            loadingMore ? <ActivityIndicator style={{ marginVertical: 16 }} color="#214D8A" /> : items.length ? <Text style={styles.footer}>Nhấn giữ một thông báo để xoá</Text> : null
+                            loadingMore ? <ActivityIndicator style={{ marginVertical: 16 }} color="#214D8A" /> : items.length ? <Text style={styles.footer}>Nhấn giữ một thông báo để xoá</Text> : undefined
                         }
                     />
                 )}
